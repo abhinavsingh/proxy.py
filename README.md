@@ -150,6 +150,8 @@
 
 [//]: # (DO-NOT-REMOVE-docs-badges-END)
 
+Proxy.Py is a Python framework for building HTTP(S) forward proxies, reverse proxies, and web servers through a plugin API. It ships with two executables: `proxy`, which runs the programmable proxy or web server, and `grout`, a tunneling client that exposes local files, folders, and HTTP, HTTPS, WebSocket, or TCP services on the public internet through a secure tunnel, much like `ngrok`.
+
 # Features
 - [A drop-in alternative to `ngrok`](#grout-ngrok-alternative)
 - Fast & Scalable
