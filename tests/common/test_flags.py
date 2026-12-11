@@ -8,7 +8,10 @@
     :copyright: (c) 2013-present by Abhinav Singh and contributors.
     :license: BSD, see LICENSE for more details.
 """
+import sys
 from typing import Any, Dict, List
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import unittest
 from unittest import mock
@@ -59,6 +62,23 @@ class TestFlags(unittest.TestCase):
             '--plugins', 'proxy.plugin.CacheResponsesPlugin',
         ])
         self.assert_plugins({'HttpProxyBasePlugin': [CacheResponsesPlugin]})
+
+    def test_load_plugin_from_absolute_path(self) -> None:
+        with TemporaryDirectory(suffix='.plugins') as directory:
+            module = Path(directory) / 'absolute_path_test_plugin.py'
+            module.write_text(
+                'from proxy.http.proxy import HttpProxyBasePlugin\n'
+                'class AbsolutePathPlugin(HttpProxyBasePlugin):\n'
+                '    pass\n',
+                encoding='utf-8',
+            )
+            with mock.patch.object(sys, 'path', sys.path[:]):
+                with mock.patch.dict(sys.modules):
+                    self.flags = FlagParser.initialize([
+                        '--plugins', str(module.with_suffix('')) + '.AbsolutePathPlugin',
+                    ])
+                    plugin = getattr(sys.modules['absolute_path_test_plugin'], 'AbsolutePathPlugin')
+                    self.assert_plugins({'HttpProxyBasePlugin': [plugin]})
 
     def test_load_plugins_from_args(self) -> None:
         self.flags = FlagParser.initialize([

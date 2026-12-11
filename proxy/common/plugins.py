@@ -10,6 +10,7 @@
 """
 import io
 import os
+import sys
 import inspect
 import logging
 import importlib
@@ -91,6 +92,49 @@ class Plugins:
         return p
 
     @staticmethod
+    def _import_absolute(plugin: str) -> Optional[Tuple[type, str]]:
+        directory, reference = os.path.split(plugin)
+        module_name, _, klass_reference = reference.partition('.')
+        if not module_name or not klass_reference:
+            return None
+        module_path = os.path.join(directory, module_name + '.py')
+        directory_added = directory not in sys.path
+        if directory_added:
+            # Spawned workers must also be able to import the plugin by name.
+            sys.path.append(directory)
+        klass = None
+        try:
+            spec = importlib.util.find_spec(module_name)
+            if spec is not None and spec.origin is not None and (
+                os.path.normcase(os.path.realpath(spec.origin)) ==
+                os.path.normcase(os.path.realpath(module_path))
+            ):
+                klass = Plugins._locate_klass(module_name, klass_reference.split('.'))
+                if klass is not None:
+                    return (klass, module_name)
+        finally:
+            if directory_added and klass is None:
+                sys.path.remove(directory)
+        return None
+
+    @staticmethod
+    def _locate_klass(klass_module_name: str, klass_path: List[str]) -> Optional[type]:
+        klass_module_name = klass_module_name.replace(os.path.sep, text_(DOT))
+        try:
+            klass_module = importlib.import_module(klass_module_name)
+        except ModuleNotFoundError:
+            return None
+        klass_container: Union[ModuleType, type] = klass_module
+        for klass_path_part in klass_path:
+            try:
+                klass_container = getattr(klass_container, klass_path_part)
+            except AttributeError:
+                return None
+        if not isinstance(klass_container, type) or not inspect.isclass(klass_container):
+            return None
+        return klass_container
+
+    @staticmethod
     def importer(plugin: Union[bytes, type]) -> Tuple[type, str]:
         """Import and returns the plugin."""
         if isinstance(plugin, type):
@@ -99,34 +143,23 @@ class Plugins:
             raise ValueError('%s is not a valid reference to a plugin class' % text_(plugin))
         plugin_ = text_(plugin.strip())
         assert plugin_ != ''
+        if os.path.isabs(plugin_):
+            resolved = Plugins._import_absolute(plugin_)
+            if resolved is not None:
+                return resolved
+            raise ValueError('%s is not resolvable as a plugin class' % text_(plugin))
+
         path = plugin_.split(text_(DOT))
         klass = None
-
-        def locate_klass(klass_module_name: str, klass_path: List[str]) -> Union[type, None]:
-            klass_module_name = klass_module_name.replace(os.path.sep, text_(DOT))
-            try:
-                klass_module = importlib.import_module(klass_module_name)
-            except ModuleNotFoundError:
-                return None
-            klass_container: Union[ModuleType, type] = klass_module
-            for klass_path_part in klass_path:
-                try:
-                    klass_container = getattr(klass_container, klass_path_part)
-                except AttributeError:
-                    return None
-            if not isinstance(klass_container, type) or not inspect.isclass(klass_container):
-                return None
-            return klass_container
-
         module_name = None
         for module_name_parts in range(len(path) - 1, 0, -1):
             module_name = '.'.join(path[0:module_name_parts])
-            klass = locate_klass(module_name, path[module_name_parts:])
+            klass = Plugins._locate_klass(module_name, path[module_name_parts:])
             if klass:
                 break
         if klass is None:
             module_name = '__main__'
-            klass = locate_klass(module_name, path)
+            klass = Plugins._locate_klass(module_name, path)
         if klass is None or module_name is None:
             raise ValueError('%s is not resolvable as a plugin class' % text_(plugin))
         return (klass, module_name)
