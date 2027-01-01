@@ -11,6 +11,7 @@
 import os
 import sys
 import base64
+import logging
 import argparse
 import ipaddress
 import itertools
@@ -99,13 +100,20 @@ class FlagParser:
             print(PY2_DEPRECATION_MESSAGE)
             sys.exit(1)
 
-        # Discover flags from requested plugin.
-        # This will also surface external plugin flags
-        # under --help.
-        Plugins.discover(input_args)
-
-        # Parse flags
-        args = flags.parse_args(input_args)
+        # Imports or custom flag parsers can log before Logger.setup() runs.
+        # If the host had no handlers yet, discard only the implicit defaults
+        # installed by logging.info() and friends, not intentional logging.
+        root_logger = logging.getLogger()
+        previous_level = root_logger.level
+        had_handlers = bool(root_logger.handlers)
+        try:
+            # Discover flags from requested plugin.
+            # This will also surface external plugin flags under --help.
+            Plugins.discover(input_args)
+            args = flags.parse_args(input_args)
+        finally:
+            if not had_handlers:
+                Logger.remove_implicit_default_handler(previous_level)
 
         # Print version and exit
         if args.version:
