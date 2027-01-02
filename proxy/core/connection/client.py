@@ -35,6 +35,19 @@ class TcpClientConnection(TcpConnection):
         return 'unix:client' if not self.addr else '{0}:{1}'.format(self.addr[0], self.addr[1])
 
     @property
+    def local_port(self) -> Optional[int]:
+        """Returns the local listening port on which this client connection was accepted.
+
+        :return: Local TCP port number, or None for non-TCP (e.g. unix socket) connections.
+        """
+        if self.addr is None:
+            return None
+        sockname = self.connection.getsockname()
+        if isinstance(sockname, tuple) and len(sockname) >= 2:
+            return int(sockname[1])
+        return None
+
+    @property
     def connection(self) -> TcpOrTlsSocket:
         if self._conn is None:
             raise TcpConnectionUninitializedException()
